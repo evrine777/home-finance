@@ -18,6 +18,12 @@ Budżet domyślnie używa daty operacji. Jeśli pole jest puste, korzysta z daty
 
 Nierozpoznane wpływy BLIK na telefon widać w przepływach bankowych. Aby uwzględnić je w budżecie, w transakcjach wybierz „Wyjaśnij” i określ rodzaj wpływu lub połącz zwrot z zakupem.
 
+## Kategorie sklepów
+
+W zakładce „Transakcje” opcja „Ta sama kategoria dla całego sklepu” jest domyślnie włączona. Zmień kategorię jednego zakupu lub zaakceptuj podpowiedź przyciskiem „✓ OK”. Aplikacja zaktualizuje pozostałe zakupy z tego sklepu we wszystkich miesiącach i zapamięta wybór dla kolejnych importów. Przycisk „Cofnij” przywraca poprzednie przypisania i regułę.
+
+Aby zrobić wyjątek, otwórz zakup i odznacz „Zastosuj do całego sklepu”. Reguły omijają ręcznie poprawione wyjątki, zakupy podzielone na kategorie, zwroty, raty oraz przelewy na telefon. Allegro i Allegro Pay mają osobne reguły. Możesz je zmienić lub usunąć w Ustawieniach w sekcji „Reguły automatyzacji”.
+
 ## Prywatność i ograniczenia
 
 - Repozytorium i strona są publiczne. Nie dodawaj do repozytorium historii bankowej ani kopii zapasowych.

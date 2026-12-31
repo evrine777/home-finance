@@ -3,6 +3,7 @@ import { accountBalance } from '../core/finance.js';
 import { createBackup, readBackup } from '../core/backup.js';
 import { demoData } from '../core/demo.js';
 import { categorize } from '../core/categorize.js';
+import { shopTargets } from '../core/shops.js';
 import { TYPES } from '../core/categories.js';
 import { STORES, write } from '../db.js';
 import { uid, parseAmount, groszToInput } from '../core/util.js';
@@ -26,7 +27,7 @@ export function render(ctx) {
     <button class="btn danger ghost" data-action="wipe">Usuń wszystkie dane</button>`)}
   </div><div>
   ${card('Kategorie', list(state.categories, c => `<li><button class="row" data-action="edit-category" data-id="${esc(c.id)}"><span>${c.icon}</span><span class="grow">${esc(c.name)}<small class="muted">${esc(c.subs.join(', '))}</small></span><small class="muted">${c.kind === 'income' ? 'dochód' : c.fixed ? 'stały' : 'zmienny'}</small></button></li>`), '<button class="btn small" data-action="edit-category">+ Dodaj</button>')}
-  ${card('Reguły automatyzacji', list(state.rules, r => `<li><button class="row" data-action="edit-rule" data-id="${r.id}"><span class="grow">„${esc(r.pattern)}” → ${esc(ctx.cat(r.categoryId).name)}<small class="muted">${esc(r.merchant || '')}${r.learned ? ' · zapamiętana korekta' : ''}</small></span><span class="muted">›</span></button></li>`), '<button class="btn small" data-action="edit-rule">+ Dodaj</button>')}
+  ${card('Reguły automatyzacji', list(state.rules, r => `<li><button class="row" data-action="edit-rule" data-id="${r.id}"><span class="grow">„${esc(r.pattern)}” → ${esc(ctx.cat(r.categoryId).name)}<small class="muted">${r.scope === 'shop' ? 'Zakupy w tym sklepie' + (r.demo ? ' (demo)' : '') : esc(r.merchant || '') + (r.learned ? ' · zapamiętana korekta' : '')}</small></span><span class="muted">›</span></button></li>`), '<button class="btn small" data-action="edit-rule">+ Dodaj</button>')}
   ${card('Historia importów', list([...state.imports].sort((a, b) => b.date.localeCompare(a.date)), i => `<li class="row"><span class="grow">${esc(i.fileName)}<small class="muted">${new Date(i.date).toLocaleString('pl-PL')} · dodano ${i.added}, duplikaty ${i.duplicates}, błędy ${i.errors}</small></span><button class="btn small ghost" data-action="undo-import" data-id="${i.id}">Cofnij</button></li>`), '<button class="btn small" data-action="import">Importuj</button>')}
   ${card('Instalacja i prywatność', `<p><b>iPhone:</b> otwórz stronę w Safari → Udostępnij → „Do ekranu początkowego”. Potem używaj tylko ikony: ma ona własną pamięć, osobną od karty Safari.</p>
     <p class="muted">Aplikacja nie wysyła danych nigdzie – polityka bezpieczeństwa strony blokuje połączenia z obcymi serwerami.</p>`)}
@@ -66,19 +67,20 @@ export const actions = {
   },
   'edit-rule': (ctx, el) => {
     const r = ctx.state.rules.find(x => x.id === el.dataset.id) || {};
-    sheet('Reguła', `<form data-form="rule" data-id="${r.id || ''}">${field('Gdy opis lub odbiorca zawiera', `<input name="pattern" value="${esc(r.pattern)}" required minlength="2">`)}
-      ${field('Kategoria', `<select name="categoryId">${catOpts(ctx.state.categories, r.categoryId || 'other')}</select>`)}
+    const shop = r.scope === 'shop';
+    sheet(shop ? 'Kategoria sklepu' : 'Reguła', `<form data-form="rule" data-id="${r.id || ''}">${field(shop ? 'Rozpoznany sklep' : 'Gdy opis lub odbiorca zawiera', `<input name="pattern" value="${esc(r.pattern)}" ${shop ? 'readonly' : 'required minlength="2"'}>`)}
+      ${field('Kategoria', `<select name="categoryId" data-change="detail-cat">${catOpts(ctx.state.categories, r.categoryId || 'other', {income:!shop})}</select>`)}
       ${field('Podkategoria', `<input name="sub" value="${esc(r.sub)}">`)}${field('Nazwa sklepu (opcjonalnie)', `<input name="merchant" value="${esc(r.merchant)}">`)}
-      ${field('Rodzaj operacji', `<select name="type">${opts([['', 'Automatycznie'], ...Object.entries(TYPES).filter(([id]) => id !== 'pending')], r.type)}</select>`)}
+      ${shop ? '<small class="muted">Tylko zakupy. Usunięcie reguły zatrzyma automatyczne przypisywanie przy kolejnych importach.</small>' : field('Rodzaj operacji', `<select name="type">${opts([['', 'Automatycznie'], ...Object.entries(TYPES).filter(([id]) => id !== 'pending')], r.type)}</select>`)}
       <label class="check"><input type="checkbox" name="apply" checked> Zastosuj też do istniejących (bez ręcznie poprawionych)</label><button class="btn wide">Zapisz</button></form>
       ${r.id ? `<button class="btn danger ghost" data-action="del-rule" data-id="${r.id}">Usuń regułę</button>` : ''}`);
   },
   rule: async (ctx, form) => {
     const d = Object.fromEntries(new FormData(form)), old = ctx.state.rules.find(r => r.id === form.dataset.id);
     const rule = { ...old, id: old?.id || uid(), pattern: d.pattern.trim(), categoryId: d.categoryId, sub: d.sub.trim(), merchant: d.merchant.trim(), type: d.type, priority: old?.priority ?? 20 };
-    const updated = [];
-    if (d.apply) for (const t of ctx.state.transactions) {
-      if (t.userEdited || t.transferPairId) continue;
+    const updated = d.apply && rule.scope === 'shop' ? shopTargets(ctx.state.transactions, rule) : [];
+    if (d.apply && rule.scope !== 'shop') for (const t of ctx.state.transactions) {
+      if (t.userEdited || t.transferPairId || t.splits?.length) continue;
       const c = categorize({ title: t.title, description: t.original?.description || t.description, counterparty: t.original?.counterparty || t.counterparty, amount: t.amount }, [rule]);
       if (c.ruleId === rule.id) updated.push({ ...t, type: c.type, categoryId: c.categoryId, sub: c.sub, merchant: c.merchant, confidence: c.confidence, needsReview: c.needsReview });
     }

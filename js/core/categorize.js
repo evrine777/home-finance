@@ -9,7 +9,7 @@ const M = [
   ['\\bdoz(?:\\.pl|\\s+apteka|\\b)', 'DOZ', 'health', 'Apteka'],
   ['\\bmedicus\\b', 'Medicus', 'health', 'Lekarze', 0.6],
   ['\\ballegro[ .-]*pay\\b', 'Allegro Pay', 'shopping', 'Marketplace', 0.45],
-  ['\\bpepco', 'Pepco', 'shopping', '', 0.6],
+  ['\\bpepco(?=\\d|\\b)', 'Pepco', 'shopping', '', 0.6],
   ['\\baction\\b', 'Action', 'shopping', '', 0.6],
   ['\\bzara\\b', 'Zara', 'clothes', ''],
   ...['Reserved', 'H&M', 'CCC', 'Deichmann', 'Sinsay', 'Decathlon', 'HalfPrice'].map(n => ['\\b'+n.toLowerCase().replace('halfprice','half ?price')+'\\b', n, 'clothes', '', 0.8]),
@@ -29,7 +29,7 @@ const M = [
   ['orange', 'Orange', 'bills', 'Internet i telefon'], ['t-mobile', 'T-Mobile', 'bills', 'Internet i telefon'], ['(?<!google )\\bplay\\b|p4 sp', 'Play', 'bills', 'Internet i telefon', 0.75], ['\\bplus\\b.*(abonament|faktura)|polkomtel', 'Plus', 'bills', 'Internet i telefon'], ['\\bpzu\\b|\\bwarta\\b|ergo hestia', 'Ubezpieczyciel', 'bills', 'Ubezpieczenia', 0.75],
   ['pkp|intercity|koleje|\\bztm\\b|jakdojade|mpk\\b', 'Komunikacja', 'transport', 'Komunikacja'], ['parking|parkomat|skycash', 'Parking', 'transport', 'Parking'], ['uber|\\bbolt\\b|freenow', 'Taxi', 'transport', 'Taxi', 0.8],
   ['cinema|multikino|helios', 'Kino', 'leisure', 'Kino i wydarzenia'], ['booking\\.com|airbnb|ryanair|wizz', 'Podróże', 'leisure', 'Wyjazdy'],
-  ['allegro', 'Allegro', 'shopping', 'Marketplace', 0.5], ['amazon', 'Amazon', 'shopping', 'Marketplace', 0.5], ['aliexpress|temu', 'Marketplace', 'shopping', 'Marketplace', 0.5], ['empik', 'Empik', 'shopping', 'Prezenty', 0.6],
+  ['\\ballegro(?=\\d|\\b)', 'Allegro', 'shopping', 'Marketplace', 0.5], ['amazon', 'Amazon', 'shopping', 'Marketplace', 0.5], ['aliexpress', 'AliExpress', 'shopping', 'Marketplace', 0.5], ['\\btemu\\b', 'Temu', 'shopping', 'Marketplace', 0.5], ['empik', 'Empik', 'shopping', 'Prezenty', 0.6],
 ].map(([re, merchant, categoryId, sub, confidence = 0.95]) => ({ re: new RegExp(re), merchant, categoryId, sub, confidence }));
 
 /** Czytelna nazwa sprzedawcy z surowego opisu operacji. */
@@ -98,6 +98,10 @@ export function categorize(tx, rules = []) {
   const sorted = [...rules].sort((a, b) => (b.priority || 0) - (a.priority || 0) || b.pattern.length - a.pattern.length);
   const rule = sorted.find(r => {
     const p = norm(r.pattern);
+    if (r.scope === 'shop') {
+      // Porównuj rozpoznane sklepy, aby reguła Allegro nie obejmowała np. Allegro Pay.
+      return !!p && !!tx.demo === !!r.demo && type === 'expense' && tx.amount < 0 && !p2p && norm(merchant) === p;
+    }
     if (p2p && r.learned) return false;
     if (r.type && (tx.amount > 0 ? ['expense','loan','cash'].includes(r.type) : ['income','salary','topup','pending','refund','reimbursement'].includes(r.type))) return false;
     if (!p || (r.direction === 'out' && tx.amount > 0) || (r.direction === 'in' && tx.amount < 0)) return false;

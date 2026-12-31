@@ -59,6 +59,11 @@ small{font-size:12px}
 .toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center}.toolbar input{flex:1}
 .seg{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}.seg button{white-space:nowrap;padding:7px 14px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-size:13px}.seg button.on{background:var(--text);color:var(--bg)}
 .list-card{gap:0;padding:6px 14px}
+.shop-mode{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin:10px 0;cursor:pointer;font-size:14px}
+.shop-mode span{min-width:0;overflow-wrap:anywhere}.shop-mode small{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}
+.shop-mode:has(input:checked){background:color-mix(in srgb,var(--info) 6%,var(--card));border-color:color-mix(in srgb,var(--info) 20%,var(--line))}
+.shop-mode:has(input:checked) b{color:var(--info)}
+#toast span{min-width:0;overflow-wrap:anywhere}
 .day{margin:12px 0 4px}
 .tx{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .tx .ico{width:38px;height:38px;border-radius:12px;background:var(--soft);display:grid;place-items:center;flex:none;font-size:18px}

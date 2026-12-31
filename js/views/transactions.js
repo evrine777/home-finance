@@ -4,8 +4,10 @@ import { linkable, linkTotals } from '../core/finance.js';
 import { matchObligations } from '../core/loans.js';
 import { uid, norm, fmtDate, parseAmount, parseDate, diffDays, groszToInput, monthOf, addMonths, monthName } from '../core/util.js';
 import { categorize, isP2P } from '../core/categorize.js';
+import { purchaseStore, shopChange } from '../core/shops.js';
 
 let limit = 80;
+let groupShops = true;
 const byId = (ctx, id) => ctx.state.transactions.find(t => t.id === id);
 
 function rows(ctx) {
@@ -36,7 +38,7 @@ function rows(ctx) {
       <button class="ico" data-action="open-tx" data-id="${t.id}" aria-label="Szczegóły">${c.icon}</button>
       <div class="grow"><button class="name" data-action="open-tx" data-id="${t.id}">${esc(t.merchant)}</button>
         <div class="meta">${t.type === 'pending' ? '' : t.splits?.length ? `<button class="pill" data-action="open-tx" data-id="${t.id}">Podział ×${t.splits.length}</button>`
-          : `<select class="pill" data-change="quick-cat" data-id="${t.id}" aria-label="Kategoria">${catOpts(ctx.state.categories, t.categoryId)}</select>`}
+          : `<select class="pill" data-change="quick-cat" data-id="${t.id}" aria-label="Kategoria">${catOpts(ctx.state.categories, t.categoryId, {income:t.amount > 0})}</select>`}
         <small class="muted">${[t.type === 'expense' ? '' : esc(TYPES[t.type]), t.needsReview && t.type !== 'pending' ? `pewność ${Math.round(t.confidence * 100)}%` : ''].filter(Boolean).join(' · ')}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}${t.comment ? ' · 💬' : ''}</small></div></div>
       <div class="amt"><b class="num ${t.amount > 0 ? 'pos' : ''}">${fmt(t.amount)}</b>
         ${linked ? `<small class="info num">${t.amount < 0 ? `netto ${fmt(t.amount + linked)}`  : t.type === 'pending' ? 'częściowo' : 'rozliczony'}</small>` : ''}
@@ -52,10 +54,28 @@ export function render(ctx) {
     <button class="btn" data-action="import">Import</button><button class="btn ghost" data-action="add-tx">+ Dodaj</button></div>
   <div class="seg">${[['', 'Wszystkie'], ['review', `Do weryfikacji (${ctx.state.transactions.filter(t => t.needsReview).length})`], ['out', 'Obciążenia'], ['in', 'Wpływy']]
     .map(([v, l]) => `<button class="${(f.show || '') === v ? 'on' : ''}" data-action="show" data-v="${v}">${esc(l)}</button>`).join('')}</div>
+  <label class="shop-mode"><input type="checkbox" data-change="group-shops" ${groupShops ? 'checked' : ''}>
+    <span><b>Ta sama kategoria dla całego sklepu</b>
+    <small>Zmiana kategorii lub „OK” obejmie wszystkie miesiące i kolejne importy. Ręczne wyjątki zostaną.</small></span></label>
   <div class="card list-card" id="tx-list">${rows(ctx)}</div>`;
 }
 
-/** Po korekcie proponuje zapamiętanie reguły dla tego sklepu. */
+async function saveShop(ctx, next, inSheet = false) {
+  const change = shopChange(ctx.state, next);
+  if (!change) return false;
+  await ctx.commit({ put: change.put });
+  if (inSheet) closeSheet();
+  const snapshot = ctx.state;
+  const rule = change.put.rules[0];
+  toast(`${rule.merchant} → ${ctx.cat(rule.categoryId).name}. Zmieniono ${change.put.transactions.length} poz. i zapamiętano kategorię.`, 'Cofnij', async () => {
+    if (ctx.state !== snapshot) return toast('Dane się zmieniły. Sprawdź regułę w Ustawieniach.');
+    await ctx.commit(change.undo);
+    toast('Przywrócono poprzednie kategorie i regułę.');
+  });
+  return true;
+}
+
+// Pozostaw ręczne reguły dla innych rodzajów operacji.
 function offerRule(ctx, t) {
   if (isP2P(t.description)) return toast('Zapisano');
   const pattern = t.merchant;
@@ -103,6 +123,7 @@ export function openTx(ctx, id) {
   const subs = [...new Set(ctx.state.categories.flatMap(c => c.subs))];
   const obValue = t.obligationId || '';
   const pending = t.type === 'pending';
+  const store = purchaseStore(t);
   const rest = t.amount - (linkTotals(ctx.state.refundLinks).byRefund.get(t.id) || 0);
   const choices = Object.entries(TYPES).filter(([k]) => t.amount < 0 ? ['expense','transfer','loan','cash'].includes(k) : ['salary','income','refund','reimbursement','transfer','topup'].includes(k) || (pending && k === 'pending'));
   const typeField = field('Rodzaj operacji', `<select name="type">${opts(choices, t.type)}</select>`);
@@ -113,8 +134,9 @@ export function openTx(ctx, id) {
       ${t.title ? `<small class="muted bank-title">${esc(t.title)}</small>` : ''}
       ${pending ? `<p class="import-note">Do wyjaśnienia <b>${fmt(rest)}</b>. Kwota jest we wpływach bankowych. Wybierz rodzaj operacji lub powiąż ją z zakupem poniżej.</p>${typeField}` : ''}
       ${field('Sklep / odbiorca', `<input name="merchant" value="${esc(t.merchant)}" required>`)}
-      <div class="two">${field('Kategoria', `<select name="categoryId">${catOpts(ctx.state.categories, t.categoryId)}</select>`)}
+      <div class="two">${field('Kategoria', `<select name="categoryId" data-change="detail-cat">${catOpts(ctx.state.categories, t.categoryId, {income:t.amount > 0})}</select>`)}
       ${field('Podkategoria', `<input name="sub" list="subs" value="${esc(t.sub)}"><datalist id="subs">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`)}</div>
+      ${store ? `<label class="shop-mode"><input type="checkbox" name="shop" ${groupShops ? 'checked' : ''}><span><b>Zastosuj do całego sklepu „${esc(store)}”</b><small>Dotyczy również kolejnych importów. Odznacz, aby zmienić tylko ten zakup.</small></span></label>` : ''}
       ${pending ? '' : typeField}
       ${field('Komentarz', `<input name="comment" value="${esc(t.comment)}">`)}
       ${field('Tagi (po przecinku)', `<input name="tags" value="${esc((t.tags || []).join(', '))}">`)}
@@ -123,7 +145,7 @@ export function openTx(ctx, id) {
         ${field('Za miesiąc', `<select name="obligationMonth">${opts(months.map(m => [m, monthName(m)]), t.obligationMonth || match?.month || monthOf(t.date))}</select>`)}</div>` : ''}
         <h3>Podział na kategorie</h3><div id="splits">${(t.splits || []).map(s => splitRow(ctx, s)).join('')}</div>
         <button type="button" class="btn small ghost" data-action="add-split" data-id="${id}">+ Dodaj część</button>` : ''}
-      ${isP2P(t.description) ? '' : '<label class="check"><input type="checkbox" name="remember"> Zapamiętaj kategorię i nazwę dla tego sklepu</label>'}
+      ${store || isP2P(t.description) || t.splits?.length ? '' : '<label class="check"><input type="checkbox" name="remember"> Zapamiętaj kategorię i nazwę dla tego sklepu</label>'}
       <button class="btn wide">Zapisz</button>
     </form>
     ${refunds(ctx, t)}
@@ -132,6 +154,8 @@ export function openTx(ctx, id) {
 }
 
 export const actions = {
+  'group-shops': (ctx, el) => { groupShops = el.checked; },
+  'detail-cat': (ctx, el) => { el.form.elements.namedItem('sub').value = ''; },
   'open-tx': (ctx, el) => openTx(ctx, el.dataset.id),
   more: ctx => { limit += 100; ctx.refresh(); },
   show: (ctx, el) => { ctx.filters.show = el.dataset.v; limit = 80; ctx.refresh(); },
@@ -141,14 +165,18 @@ export const actions = {
     let type = income && t.amount > 0 ? el.value : ['income', 'salary'].includes(t.type) && t.amount > 0 ? 'refund' : t.type;
     // Nadanie kategorii przelewowi/zasileniu/wypłacie oznacza, że to jednak zwykła operacja.
     if (['transfer', 'topup', 'cash'].includes(t.type) && !income && !['other', 'cash'].includes(el.value)) type = t.amount < 0 ? 'expense' : 'refund';
-    const next = { ...t, categoryId: el.value, sub: '', type, needsReview: false, confidence: 1, userEdited: true };
+    const next = { ...t, shopRuleId: undefined, categoryId: el.value, sub: '', type, needsReview: false, confidence: 1, userEdited: true };
+    const store = purchaseStore(t);
+    if (groupShops && store && await saveShop(ctx, next)) return;
     const put = [next], other = t.transferPairId && type !== 'transfer' && byId(ctx, t.transferPairId);
     if (other) { next.transferPairId = undefined; put.push({ ...other, transferPairId: undefined, needsReview: true }); }
     await ctx.commit({ put: { transactions: put } });
-    offerRule(ctx, next);
+    if (store || !groupShops || t.amount < 0) toast('Zmieniono tylko tę operację.');
+    else offerRule(ctx, next);
   },
   approve: async (ctx, el) => {
-    const next = { ...byId(ctx, el.dataset.id), needsReview: false, confidence: 1, userEdited: true };
+    const next = { ...byId(ctx, el.dataset.id), shopRuleId: undefined, needsReview: false, confidence: 1, userEdited: true };
+    if (groupShops && await saveShop(ctx, next)) return;
     await ctx.commit({ put: { transactions: [next] } });
   },
   'add-split': (ctx, el) => {
@@ -174,6 +202,11 @@ export const actions = {
     const next = { ...t, pendingLink: false, merchant: d.merchant.trim(), categoryId: d.categoryId, sub: d.sub.trim(), type: d.type, comment: d.comment.trim(),
       tags: d.tags.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean), splits, needsReview: false, confidence: 1, userEdited: true,
       houseItemId: d.houseItemId ?? t.houseItemId, obligationId: d.obligationId ?? t.obligationId, obligationMonth: d.obligationId && d.obligationId !== 'none' ? d.obligationMonth : undefined };
+    const recategorized = next.categoryId !== t.categoryId || next.sub !== t.sub || next.merchant !== t.merchant;
+    const savedWithoutOtherEdits = next.comment === t.comment && JSON.stringify(next.tags) === JSON.stringify(t.tags) &&
+      next.houseItemId === t.houseItemId && next.obligationId === t.obligationId;
+    if (d.shop && (recategorized || t.needsReview || savedWithoutOtherEdits) && await saveShop(ctx, next, true)) return;
+    if (!d.shop || recategorized || !purchaseStore(next)) next.shopRuleId = undefined;
     const put = { transactions: [next] }, del = {};
     // Zmiana rodzaju na przelew/zasilenie unieważnia powiązania zwrotów i parę.
     if (['transfer', 'topup'].includes(next.type)) del.refundLinks = ctx.state.refundLinks.filter(l => l.expenseId === t.id || l.refundId === t.id).map(l => l.id);
@@ -218,6 +251,7 @@ export const actions = {
     ${field('Kwota (zł)', '<input name="amount" inputmode="decimal" required>')}
     ${field('Sklep / opis', '<input name="description" required>')}
     ${field('Kategoria', `<select name="categoryId">${catOpts(ctx.state.categories, '', { empty: 'Automatycznie' })}</select>`)}
+    <label class="check"><input type="checkbox" name="shop" ${groupShops ? 'checked' : ''}> Zapamiętaj wybraną kategorię dla zakupów w tym sklepie</label>
     ${field('Rachunek', `<select name="accountId">${opts(ctx.state.accounts.map(a => [a.id, a.name]))}</select>`)}
     <button class="btn wide">Dodaj</button></form>`),
   'new-tx': async (ctx, form) => {
@@ -227,8 +261,10 @@ export const actions = {
     const c = categorize({ description, amount }, ctx.state.rules);
     const categoryId = d.categoryId || c.categoryId;
     const type = amount > 0 && ['income', 'salary'].includes(categoryId) ? categoryId : c.type;
-    await ctx.commit({ put: { transactions: [{ id: uid(), accountId: d.accountId, date, amount, description, counterparty: '', original: { date, amount, description, counterparty: '', raw: { Źródło: 'wpis ręczny' } },
-      type, merchant: c.merchant === 'Nieznany' ? description : c.merchant, categoryId, sub: d.categoryId ? '' : c.sub, confidence: type === 'pending' ? 0 : 1, needsReview: type === 'pending', userEdited: true, comment: '', tags: [], splits: [] }] } });
+    const next = { id: uid(), accountId: d.accountId, date, amount, description, counterparty: '', original: { date, amount, description, counterparty: '', raw: { Źródło: 'wpis ręczny' } },
+      type, merchant: c.merchant === 'Nieznany' ? description : c.merchant, categoryId, sub: d.categoryId ? '' : c.sub, confidence: type === 'pending' ? 0 : 1, needsReview: type === 'pending', userEdited: !!d.categoryId, comment: '', tags: [], splits: [] };
+    if (d.shop && d.categoryId && await saveShop(ctx, next, true)) return;
+    await ctx.commit({ put: { transactions: [next] } });
     closeSheet(); toast('Dodano');
   },
 };

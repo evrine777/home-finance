@@ -1,8 +1,8 @@
 // Sieć najpierw (aktualizacje od razu), pamięć podręczna gdy brak zasięgu. Dane użytkownika są w IndexedDB, nie tutaj.
-const CACHE = 'home-finance-v2-mbank';
+const CACHE = 'home-finance-v3-shops';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'css/styles.css', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/db.js', 'js/ui.js', 'js/charts.js',
-  ...['util', 'categories', 'categorize', 'csv', 'importer', 'loans', 'finance', 'backup', 'demo'].map(n => `js/core/${n}.js`),
+  ...['util', 'categories', 'categorize', 'shops', 'csv', 'importer', 'loans', 'finance', 'backup', 'demo'].map(n => `js/core/${n}.js`),
   ...['dashboard', 'transactions', 'analytics', 'budget', 'home', 'settings', 'import'].map(n => `js/views/${n}.js`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(url => new Request(new URL(url, self.registration.scope), { cache: 'reload' })))).then(() => self.skipWaiting())));
