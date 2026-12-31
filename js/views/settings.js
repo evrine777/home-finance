@@ -15,7 +15,7 @@ export function render(ctx) {
   return `<div class="columns2"><div>
   ${card('Wygląd i obliczenia', `${field('Motyw', `<select data-change="theme">${opts([['auto', 'Jak system'], ['light', 'Jasny'], ['dark', 'Ciemny']], meta.theme || 'auto')}</select>`)}
     <label class="check"><input type="checkbox" data-change="count-cash" ${meta.countCash !== false ? 'checked' : ''}> Licz wypłaty gotówki jako wydatek</label>`)}
-  ${card('Rachunki', list(state.accounts, a => `<li><button class="row" data-action="edit-account" data-id="${a.id}"><span class="grow">${esc(a.name)}<small class="muted">saldo: ${fmt(accountBalance(state, a))}</small></span><span class="muted">›</span></button></li>`), '<button class="btn small" data-action="edit-account">+ Dodaj</button>')}
+  ${card('Rachunki', list(state.accounts, a => `<li><button class="row" data-action="edit-account" data-id="${a.id}"><span class="grow">${esc(a.name)}<small class="muted">${a.unknownOpening ? 'zmiana salda' : 'saldo'}: ${fmt(accountBalance(state, a))}</small></span><span class="muted">›</span></button></li>`), '<button class="btn small" data-action="edit-account">+ Dodaj</button>')}
   ${card('Kopia zapasowa', `<p class="muted">Dane są tylko w tej przeglądarce. Rób kopię regularnie.${meta.lastBackup ? ` Ostatnia: ${new Date(meta.lastBackup).toLocaleDateString('pl-PL')}.` : ' Jeszcze nie zrobiono żadnej.'}</p>
     ${field('Hasło (zalecane; bez hasła plik jest czytelny dla każdego)', '<input type="password" id="backup-pass" autocomplete="new-password">')}
     <button class="btn" data-action="export">Eksportuj kopię</button>
@@ -48,7 +48,7 @@ export const actions = {
     const openingBalance = parseAmount(form.opening.value || '0');
     if (openingBalance == null) return toast('Nieprawidłowe saldo');
     closeSheet();
-    await ctx.commit({ put: { accounts: [{ ...ctx.state.accounts.find(a => a.id === form.dataset.id), id: form.dataset.id || uid(), name: form.elements.name.value.trim(), openingBalance, autoOpening: false }] } });
+    await ctx.commit({ put: { accounts: [{ ...ctx.state.accounts.find(a => a.id === form.dataset.id), id: form.dataset.id || uid(), name: form.elements.name.value.trim(), openingBalance, unknownOpening: false, autoOpening: false }] } });
   },
   'del-account': async (ctx, el) => { closeSheet(); await ctx.commit({ del: { accounts: [el.dataset.id] } }); },
   'edit-category': (ctx, el) => {
@@ -69,7 +69,7 @@ export const actions = {
     sheet('Reguła', `<form data-form="rule" data-id="${r.id || ''}">${field('Gdy opis lub odbiorca zawiera', `<input name="pattern" value="${esc(r.pattern)}" required minlength="2">`)}
       ${field('Kategoria', `<select name="categoryId">${catOpts(ctx.state.categories, r.categoryId || 'other')}</select>`)}
       ${field('Podkategoria', `<input name="sub" value="${esc(r.sub)}">`)}${field('Nazwa sklepu (opcjonalnie)', `<input name="merchant" value="${esc(r.merchant)}">`)}
-      ${field('Rodzaj operacji', `<select name="type">${opts([['', 'Automatycznie'], ...Object.entries(TYPES)], r.type)}</select>`)}
+      ${field('Rodzaj operacji', `<select name="type">${opts([['', 'Automatycznie'], ...Object.entries(TYPES).filter(([id]) => id !== 'pending')], r.type)}</select>`)}
       <label class="check"><input type="checkbox" name="apply" checked> Zastosuj też do istniejących (bez ręcznie poprawionych)</label><button class="btn wide">Zapisz</button></form>
       ${r.id ? `<button class="btn danger ghost" data-action="del-rule" data-id="${r.id}">Usuń regułę</button>` : ''}`);
   },
@@ -79,8 +79,8 @@ export const actions = {
     const updated = [];
     if (d.apply) for (const t of ctx.state.transactions) {
       if (t.userEdited || t.transferPairId) continue;
-      const c = categorize({ description: t.original?.description || t.description, counterparty: t.original?.counterparty || t.counterparty, amount: t.amount }, [rule]);
-      if (c.ruleId === rule.id) updated.push({ ...t, type: c.type, categoryId: c.categoryId, sub: c.sub, merchant: c.merchant, confidence: 1, needsReview: false });
+      const c = categorize({ title: t.title, description: t.original?.description || t.description, counterparty: t.original?.counterparty || t.counterparty, amount: t.amount }, [rule]);
+      if (c.ruleId === rule.id) updated.push({ ...t, type: c.type, categoryId: c.categoryId, sub: c.sub, merchant: c.merchant, confidence: c.confidence, needsReview: c.needsReview });
     }
     closeSheet();
     await ctx.commit({ put: { rules: [rule], transactions: updated } });

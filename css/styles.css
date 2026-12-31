@@ -108,3 +108,18 @@ nav a.on{color:var(--info);font-weight:600}nav svg{width:22px;height:22px;fill:n
   #toast{left:220px;bottom:24px}
 }
 @media (prefers-reduced-motion:no-preference){dialog[open]{animation:up .2s ease-out}@keyframes up{from{transform:translateY(20px);opacity:0}}}
+
+/* Import CSV */
+.imp-top,.imp-bottom,.imp-counts{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.imp-top{margin:4px 0 12px}.imp-top>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.imp-top small,.imp-bottom small{display:block;color:var(--muted);margin-top:3px}
+.imp-stats{padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--soft);display:grid;gap:7px}
+.imp-stats .between{flex-wrap:wrap}.imp-net{border-top:1px solid var(--line);padding-top:8px}
+.imp-counts{font-size:13px;margin:12px 0}.imp-hint{margin:8px 0;font-size:13px}
+.import-note{border-left:3px solid var(--info);background:var(--soft);padding:10px 12px;font-size:13px;border-radius:4px 10px 10px 4px;overflow-wrap:anywhere}
+.import-note summary{min-height:26px;padding:2px 0}.imp-row .grow,.bank-title,.sheet-head h2{overflow-wrap:anywhere}
+.imp-row{padding:11px 0}.imp-row .num{font-size:14px}.imp-row input{margin:0;accent-color:var(--info)}
+.imp-bottom{position:sticky;bottom:-1px;background:var(--card);border-top:1px solid var(--line);padding:12px 0 max(env(safe-area-inset-bottom),12px);margin-top:6px}
+.imp-bottom>div{flex:1;min-width:140px;font-size:14px}
+.imp-bottom .btn{min-width:104px}.imp-bottom .btn:disabled{cursor:default}
+#imp-choices .between{margin-top:10px}.tx .pill{max-width:100%}.sheet-head h2{min-width:0}

@@ -1,6 +1,6 @@
 import { esc, card, bar, filterBar, period, fmt, fmt0, money, empty } from '../ui.js';
 import { trendChart, donut, paceChart } from '../charts.js';
-import { filterEntries, summarize, bankFlows, forecast, subscriptions, budgetStatus, categoryChanges } from '../core/finance.js';
+import { linkTotals, filterEntries, summarize, bankFlows, forecast, subscriptions, budgetStatus, categoryChanges } from '../core/finance.js';
 import { addMonths, monthOf, monthName, monthShort, daysInMonth, pct } from '../core/util.js';
 
 const plural = n => n === 1 ? 'transakcja wymaga' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'transakcje wymagają' : 'transakcji wymaga';
@@ -58,7 +58,10 @@ export function render(ctx) {
   const optimise = card('Gdzie zoptymalizować', tips.length ? `<ul class="list">${tips.map(([tone, text, cat, href]) =>
     `<li><button class="row" ${cat ? `data-action="drill" data-category="${esc(cat)}"` : `data-action="go" data-href="${href}"`}><i class="dot ${tone}"></i><span class="grow">${esc(text)}</span><span class="muted">›</span></button></li>`).join('')}</ul>` : empty('Na razie nic nie odstaje od normy i budżetu.'));
 
-  const reviewBanner = review ? `<button class="banner" data-action="go-review"><b>${review}</b> ${plural(review)} weryfikacji <span>Sprawdź ›</span></button>` : '';
+  const assigned = linkTotals(state.refundLinks).byRefund;
+  const pending = state.transactions.filter(t => t.type === 'pending' && (!p.from || t.date >= p.from) && (!p.to || t.date <= p.to) && (!f.account || t.accountId === f.account))
+    .reduce((a,t) => a + t.amount - (assigned.get(t.id) || 0), 0);
+  const reviewBanner = pending > 0 ? `<button class="banner" data-action="go-review"><div>Wpływy do wyjaśnienia w okresie <b>${fmt(pending)}</b><small style="display:block">Poza wynikiem budżetu do czasu rozliczenia</small></div><span>Sprawdź ›</span></button>` : review ? `<button class="banner" data-action="go-review"><b>${review}</b> ${plural(review)} weryfikacji <span>Sprawdź ›</span></button>` : '';
 
   const budget = budgetStatus(state, all, month);
   const budgetCard = card(`Budżet · ${monthName(month)}`, budget.limit ? `

@@ -3,7 +3,7 @@ import { TYPES } from '../core/categories.js';
 import { linkable, linkTotals } from '../core/finance.js';
 import { matchObligations } from '../core/loans.js';
 import { uid, norm, fmtDate, parseAmount, parseDate, diffDays, groszToInput, monthOf, addMonths, monthName } from '../core/util.js';
-import { categorize } from '../core/categorize.js';
+import { categorize, isP2P } from '../core/categorize.js';
 
 let limit = 80;
 const byId = (ctx, id) => ctx.state.transactions.find(t => t.id === id);
@@ -35,12 +35,12 @@ function rows(ctx) {
     html += `<div class="tx${t.needsReview ? ' review' : ''}">
       <button class="ico" data-action="open-tx" data-id="${t.id}" aria-label="Szczegóły">${c.icon}</button>
       <div class="grow"><button class="name" data-action="open-tx" data-id="${t.id}">${esc(t.merchant)}</button>
-        <div class="meta">${t.splits?.length ? `<button class="pill" data-action="open-tx" data-id="${t.id}">Podział ×${t.splits.length}</button>`
+        <div class="meta">${t.type === 'pending' ? '' : t.splits?.length ? `<button class="pill" data-action="open-tx" data-id="${t.id}">Podział ×${t.splits.length}</button>`
           : `<select class="pill" data-change="quick-cat" data-id="${t.id}" aria-label="Kategoria">${catOpts(ctx.state.categories, t.categoryId)}</select>`}
-        <small class="muted">${[t.type === 'expense' ? '' : esc(TYPES[t.type]), t.needsReview ? `pewność ${Math.round(t.confidence * 100)}%` : ''].filter(Boolean).join(' · ')}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}${t.comment ? ' · 💬' : ''}</small></div></div>
+        <small class="muted">${[t.type === 'expense' ? '' : esc(TYPES[t.type]), t.needsReview && t.type !== 'pending' ? `pewność ${Math.round(t.confidence * 100)}%` : ''].filter(Boolean).join(' · ')}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}${t.comment ? ' · 💬' : ''}</small></div></div>
       <div class="amt"><b class="num ${t.amount > 0 ? 'pos' : ''}">${fmt(t.amount)}</b>
-        ${linked ? `<small class="info num">${t.amount < 0 ? `netto ${fmt(t.amount + linked)}` : 'rozliczony'}</small>` : ''}
-        ${t.needsReview ? `<button class="btn small" data-action="approve" data-id="${t.id}">✓ OK</button>` : ''}</div></div>`;
+        ${linked ? `<small class="info num">${t.amount < 0 ? `netto ${fmt(t.amount + linked)}`  : t.type === 'pending' ? 'częściowo' : 'rozliczony'}</small>` : ''}
+        ${t.type === 'pending' ? `<button class="btn small" data-action="open-tx" data-id="${t.id}">Wyjaśnij</button>` : t.needsReview ? `<button class="btn small" data-action="approve" data-id="${t.id}">✓ OK</button>` : ''}</div></div>`;
   }
   return html + (list.length > limit ? `<button class="btn ghost wide" data-action="more">Pokaż więcej (${list.length - limit})</button>` : '');
 }
@@ -57,19 +57,21 @@ export function render(ctx) {
 
 /** Po korekcie proponuje zapamiętanie reguły dla tego sklepu. */
 function offerRule(ctx, t) {
+  if (isP2P(t.description)) return toast('Zapisano');
   const pattern = t.merchant;
   if (!pattern || pattern === 'Nieznany' || pattern === 'Bankomat') return toast('Zapisano');
   toast(`Zapamiętać kategorię dla „${pattern}”?`, 'Zapamiętaj', () => remember(ctx, t));
 }
 
 export async function remember(ctx, t) {
+  if (isP2P(t.description)) return toast('Zapisano');
   // Wzorzec z oryginalnego opisu, żeby działał też po zmianie nazwy sklepu.
-  const auto = categorize({ description: t.original?.description || t.description, counterparty: t.original?.counterparty || t.counterparty, amount: t.amount });
+  const auto = categorize({ title: t.title, description: t.original?.description || t.description, counterparty: t.original?.counterparty || t.counterparty, amount: t.amount });
   const pattern = auto.merchant === 'Nieznany' ? t.merchant : auto.merchant;
-  const rule = { id: ctx.state.rules.find(r => r.learned && norm(r.pattern) === norm(pattern))?.id || uid(), pattern, categoryId: t.categoryId, sub: t.sub, merchant: t.merchant, direction: t.amount < 0 ? 'out' : 'in', learned: true, priority: 10 };
+  const rule = { id: ctx.state.rules.find(r => r.learned && norm(r.pattern) === norm(pattern) && r.direction === (t.amount < 0 ? 'out' : 'in'))?.id || uid(), pattern, categoryId: t.categoryId, sub: t.sub, merchant: t.merchant, direction: t.amount < 0 ? 'out' : 'in', learned: true, priority: 10 };
   if (t.type !== auto.type) rule.type = t.type;
-  const others = auto.merchant === 'Nieznany' ? [] : ctx.state.transactions.filter(o => o.id !== t.id && !o.userEdited && (o.amount < 0) === (t.amount < 0) && o.type !== 'transfer' &&
-    categorize({ description: o.original?.description || o.description, counterparty: o.original?.counterparty || o.counterparty, amount: o.amount }).merchant === auto.merchant);
+  const others = auto.merchant === 'Nieznany' ? [] : ctx.state.transactions.filter(o => o.id !== t.id && !o.userEdited && (o.amount < 0) === (t.amount < 0) && o.type !== 'transfer' && !isP2P(o.description) &&
+    categorize({ title: o.title, description: o.original?.description || o.description, counterparty: o.original?.counterparty || o.counterparty, amount: o.amount }).merchant === auto.merchant);
   const updated = others.map(o => ({ ...o, type: rule.type || o.type, categoryId: rule.categoryId, sub: rule.sub, merchant: rule.merchant, needsReview: false, confidence: 1 }));
   await ctx.commit({ put: { rules: [rule], transactions: updated } });
   toast(`Reguła zapisana${updated.length ? `, zaktualizowano ${updated.length}` : ''}`);
@@ -100,14 +102,20 @@ export function openTx(ctx, id) {
   const match = matchObligations(ctx.state).byTx.get(id);
   const subs = [...new Set(ctx.state.categories.flatMap(c => c.subs))];
   const obValue = t.obligationId || '';
+  const pending = t.type === 'pending';
+  const rest = t.amount - (linkTotals(ctx.state.refundLinks).byRefund.get(t.id) || 0);
+  const choices = Object.entries(TYPES).filter(([k]) => t.amount < 0 ? ['expense','transfer','loan','cash'].includes(k) : ['salary','income','refund','reimbursement','transfer','topup'].includes(k) || (pending && k === 'pending'));
+  const typeField = field('Rodzaj operacji', `<select name="type">${opts(choices, t.type)}</select>`);
   const months = [-1, 0, 1].map(n => addMonths(monthOf(t.date), n));
   sheet(t.merchant, `
     <div class="between"><span class="muted">${fmtDate(t.date)} · ${esc(ctx.accountName(t.accountId))}</span><b class="big num ${t.amount > 0 ? 'pos' : ''}">${fmt(t.amount)}</b></div>
     <form data-form="tx" data-id="${id}">
+      ${t.title ? `<small class="muted bank-title">${esc(t.title)}</small>` : ''}
+      ${pending ? `<p class="import-note">Do wyjaśnienia <b>${fmt(rest)}</b>. Kwota jest we wpływach bankowych. Wybierz rodzaj operacji lub powiąż ją z zakupem poniżej.</p>${typeField}` : ''}
       ${field('Sklep / odbiorca', `<input name="merchant" value="${esc(t.merchant)}" required>`)}
       <div class="two">${field('Kategoria', `<select name="categoryId">${catOpts(ctx.state.categories, t.categoryId)}</select>`)}
       ${field('Podkategoria', `<input name="sub" list="subs" value="${esc(t.sub)}"><datalist id="subs">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`)}</div>
-      ${field('Rodzaj operacji', `<select name="type">${opts(Object.entries(TYPES), t.type)}</select>`)}
+      ${pending ? '' : typeField}
       ${field('Komentarz', `<input name="comment" value="${esc(t.comment)}">`)}
       ${field('Tagi (po przecinku)', `<input name="tags" value="${esc((t.tags || []).join(', '))}">`)}
       ${t.amount < 0 ? `${ctx.state.houseItems.length ? field('Pozycja wykończenia domu', `<select name="houseItemId">${opts([['', '—'], ...ctx.state.houseItems.map(h => [h.id, h.name])], t.houseItemId)}</select>`) : ''}
@@ -115,7 +123,7 @@ export function openTx(ctx, id) {
         ${field('Za miesiąc', `<select name="obligationMonth">${opts(months.map(m => [m, monthName(m)]), t.obligationMonth || match?.month || monthOf(t.date))}</select>`)}</div>` : ''}
         <h3>Podział na kategorie</h3><div id="splits">${(t.splits || []).map(s => splitRow(ctx, s)).join('')}</div>
         <button type="button" class="btn small ghost" data-action="add-split" data-id="${id}">+ Dodaj część</button>` : ''}
-      <label class="check"><input type="checkbox" name="remember"> Zapamiętaj kategorię i nazwę dla tego sklepu</label>
+      ${isP2P(t.description) ? '' : '<label class="check"><input type="checkbox" name="remember"> Zapamiętaj kategorię i nazwę dla tego sklepu</label>'}
       <button class="btn wide">Zapisz</button>
     </form>
     ${refunds(ctx, t)}
@@ -158,9 +166,12 @@ export const actions = {
       if (splits.some(s => !(s.amount > 0)) || splits.reduce((a, s) => a + s.amount, 0) !== -t.amount) return toast(`Części muszą dać razem ${fmt(-t.amount)}`);
       if (splits.length === 1) splits = [];
     } else if (t.amount > 0) splits = t.splits || [];
+    if (d.type === 'pending') return toast('Wybierz rodzaj wpływu lub powiąż go z wydatkiem');
+    if (['income', 'salary'].includes(d.type)) { d.categoryId = d.type; d.sub = ''; }
+    else if (['income', 'salary'].includes(d.categoryId) || ['transfer','topup'].includes(d.type)) { d.categoryId = 'other'; d.sub = ''; }
     const positive = ['salary', 'income', 'refund', 'reimbursement', 'topup', 'transfer'];
     if (t.amount < 0 ? ['salary', 'income', 'refund', 'reimbursement', 'topup'].includes(d.type) : !positive.includes(d.type)) return toast(`Rodzaj „${TYPES[d.type]}” nie pasuje do ${t.amount < 0 ? 'obciążenia' : 'wpływu'}`);
-    const next = { ...t, merchant: d.merchant.trim(), categoryId: d.categoryId, sub: d.sub.trim(), type: d.type, comment: d.comment.trim(),
+    const next = { ...t, pendingLink: false, merchant: d.merchant.trim(), categoryId: d.categoryId, sub: d.sub.trim(), type: d.type, comment: d.comment.trim(),
       tags: d.tags.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean), splits, needsReview: false, confidence: 1, userEdited: true,
       houseItemId: d.houseItemId ?? t.houseItemId, obligationId: d.obligationId ?? t.obligationId, obligationMonth: d.obligationId && d.obligationId !== 'none' ? d.obligationMonth : undefined };
     const put = { transactions: [next] }, del = {};
@@ -180,13 +191,21 @@ export const actions = {
     const [expense, refund] = a.amount < 0 ? [a, b] : [b, a];
     const max = linkable(ctx.state, expense, refund), amount = parseAmount(el.previousElementSibling.value);
     if (!(amount > 0) || amount > max) return toast(`Podaj kwotę do ${fmt(max)}`);
-    const type = ['refund', 'reimbursement'].includes(refund.type) ? refund.type : categorize(expense, []).categoryId && norm(refund.merchant) === norm(expense.merchant) ? 'refund' : 'reimbursement';
+    const pendingLink = refund.type === 'pending' || refund.pendingLink;
+    const unassigned = pendingLink && (linkTotals(ctx.state.refundLinks).byRefund.get(refund.id) || 0) + amount < refund.amount;
+    const type = unassigned ? 'pending' : ['refund', 'reimbursement'].includes(refund.type) ? refund.type : categorize(expense, []).categoryId && norm(refund.merchant) === norm(expense.merchant) ? 'refund' : 'reimbursement';
     await ctx.commit({ put: {
       refundLinks: [{ id: uid(), expenseId: expense.id, refundId: refund.id, amount }],
-      transactions: [{ ...refund, type, needsReview: false, userEdited: true }] } });
+      transactions: [{ ...refund, type, pendingLink: !!pendingLink, needsReview: !!unassigned, userEdited: true }] } });
     openTx(ctx, a.id); toast('Zwrot powiązany');
   },
-  unlink: async (ctx, el) => { await ctx.commit({ del: { refundLinks: [el.dataset.id] } }); openTx(ctx, el.dataset.tx); },
+  unlink: async (ctx, el) => {
+    const link = ctx.state.refundLinks.find(l => l.id === el.dataset.id);
+    const refund = byId(ctx, link?.refundId);
+    const restore = refund?.pendingLink ? [{...refund, type: 'pending', needsReview: true}] : [];
+    await ctx.commit({ del: { refundLinks: [el.dataset.id] }, put:{transactions:restore} });
+    openTx(ctx, el.dataset.tx);
+  },
   'delete-tx': async (ctx, el) => {
     if (!confirm('Usunąć transakcję? Ponowny import pliku może ją przywrócić.')) return;
     const id = el.dataset.id, t = byId(ctx, id), other = t.transferPairId && byId(ctx, t.transferPairId);
@@ -209,7 +228,7 @@ export const actions = {
     const categoryId = d.categoryId || c.categoryId;
     const type = amount > 0 && ['income', 'salary'].includes(categoryId) ? categoryId : c.type;
     await ctx.commit({ put: { transactions: [{ id: uid(), accountId: d.accountId, date, amount, description, counterparty: '', original: { date, amount, description, counterparty: '', raw: { Źródło: 'wpis ręczny' } },
-      type, merchant: c.merchant === 'Nieznany' ? description : c.merchant, categoryId, sub: d.categoryId ? '' : c.sub, confidence: 1, needsReview: false, userEdited: true, comment: '', tags: [], splits: [] }] } });
+      type, merchant: c.merchant === 'Nieznany' ? description : c.merchant, categoryId, sub: d.categoryId ? '' : c.sub, confidence: type === 'pending' ? 0 : 1, needsReview: type === 'pending', userEdited: true, comment: '', tags: [], splits: [] }] } });
     closeSheet(); toast('Dodano');
   },
 };

@@ -14,6 +14,8 @@ export const empty = text => `<p class="empty">${esc(text)}</p>`;
 
 export function sheet(title, html) {
   const d = $('#sheet');
+  const msg = d.querySelector('#toast');
+  if (msg) { msg.hidden = true; document.body.append(msg); }
   d.innerHTML = `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon" data-action="close" aria-label="Zamknij">✕</button></div><div class="sheet-body">${html}</div>`;
   if (!d.open) d.showModal();
   $('.sheet-body', d).scrollTop = 0;

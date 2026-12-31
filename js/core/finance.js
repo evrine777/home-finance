@@ -47,7 +47,7 @@ export function buildLedger(s, today) {
       else push(t, 'expense', net, ob.categoryId || 'loan', ob.sub || '', { fixed: true, merchant: ob.name, obligationId: ob.id });
       continue;
     }
-    if (t.type === 'transfer' || t.type === 'topup') continue;
+    if (['pending', 'transfer', 'topup'].includes(t.type)) continue;
     if (t.amount > 0) {
       if (t.type === 'salary' || t.type === 'income') {
         const amount = t.amount - (byRefund.get(t.id) || 0);
@@ -86,6 +86,7 @@ export function filterEntries(entries, f = {}) {
 
 export function summarize(entries) {
   const r = { income: 0, salary: 0, expense: 0, fixed: 0, variable: 0, overpaid: 0, byCategory: {}, byMerchant: {} };
+  const counted = new Set();
   for (const e of entries) {
     if (e.kind === 'income') { r.income += e.amount; if (e.categoryId === 'salary') r.salary += e.amount; }
     else if (e.kind === 'debt') r.overpaid += e.amount;
@@ -93,8 +94,10 @@ export function summarize(entries) {
       r.expense += e.amount;
       r[e.fixed ? 'fixed' : 'variable'] += e.amount;
       r.byCategory[e.categoryId] = (r.byCategory[e.categoryId] || 0) + e.amount;
-      const m = (r.byMerchant[e.merchant] ||= { total: 0, count: 0 });
-      m.total += e.amount; if (e.amount > 0) m.count++;
+      if (!Object.hasOwn(r.byMerchant, e.merchant)) Object.defineProperty(r.byMerchant, e.merchant, {value: { total: 0, count: 0 }, enumerable: true});
+      const m = r.byMerchant[e.merchant];
+      m.total += e.amount;
+      if (e.amount > 0 && (!e.txId || !counted.has(e.txId))) { m.count++; if (e.txId) counted.add(e.txId); }
     }
   }
   r.surplus = r.income - r.expense;

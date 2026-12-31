@@ -33,11 +33,14 @@ export function parseCSV(text, delimiter) {
 }
 
 export function detectDelimiter(text) {
-  const sample = text.split('\n').slice(0, 80).join('\n');
+  const sample = text.slice(0, 131072).split('\n').slice(0, 160).join('\n');
   let best = ';', score = -1;
   for (const d of [';', '\t', ',', '|']) {
     const counts = {};
-    for (const r of parseCSV(sample, d)) if (r.length > 1) counts[r.length] = (counts[r.length] || 0) + 1;
+    for (const r of parseCSV(sample, d)) if (r.length > 1) {
+      if (isHeader(r)) return d;
+      counts[r.length] = (counts[r.length] || 0) + 1;
+    }
     const s = Math.max(0, ...Object.entries(counts).map(([len, n]) => n * Math.min(+len, 8)));
     if (s > score) { best = d; score = s; }
   }
@@ -46,6 +49,9 @@ export function detectDelimiter(text) {
 
 /** Wiersz nagłówka = ostatni wiersz tekstowy przed pierwszym wierszem z datą i kwotą. */
 export function detectHeader(rows) {
+  // Nagłówek bankowy może wystąpić po podsumowaniu z datami i kwotami.
+  const explicit = rows.findIndex(isHeader);
+  if (explicit >= 0) return explicit;
   const isData = r => r.some(x => parseDate(x)) && r.some(x => /[.,]\d{2}/.test(x) && parseAmount(x.replace(/[A-Z]{3}$/, '')) != null);
   const first = rows.findIndex(isData);
   if (first <= 0) return 0;
@@ -53,24 +59,38 @@ export function detectHeader(rows) {
   return 0;
 }
 
+export const columnName = v => norm(v).replace(/^[#\s']+/, '').trim();
+export const isAccountNumber = v => /^(?:(?:numer|nr)\.?\s*(?:konta|rachunku|karty)|iban|(?:konto|rachunek) (?:nadawcy|odbiorcy|kontrahenta)|account number)/.test(columnName(v));
+
+function isHeader(row) {
+  if (row.length < 2) return false;
+  const h = row.map(columnName);
+  return h.some(x => /^data(?:\s|$)/.test(x)) &&
+    h.some(x => /^(kwota|obciazeni|uznani|amount)/.test(x)) &&
+    h.some(x => /^(opis|tytul|nadawca|odbiorca|szczegoly|kontrahent)/.test(x));
+}
+
 const HINTS = {
-  date: [/data (operacji|transakcji)/, /data ksiegowania/, /^#?data/],
-  amount: [/^#?kwota/, /kwota/, /amount/],
+  date: [/^data (operacji|transakcji)/, /^data ksiegowania/, /^data/],
+  amount: [/^kwota(?:$| \(| \[| pln)/, /^kwota (operacji|transakcji)/, /^amount/, /^kwota(?! (obcia|uzna))/],
   debit: [/obciazeni|wydatki|debet/],
   credit: [/uznani|wplywy|kredyt$/],
-  description: [/opis/, /tytul/, /szczegoly/],
+  description: [/^opis operacji/, /opis/, /szczegoly/, /tytul/],
+  title: [/^tytul/],
   counterparty: [/nadawca|odbiorca|kontrahent/],
-  account: [/^#?(nazwa )?(rachunek|konto)$/, /^#?(rachunek|konto)/],
-  balance: [/saldo/],
+  account: [/^(nazwa )?(rachunek|konto)$/, /^(rachunek|konto) (wlasne|wlasny|klienta)$/],
+  balance: [/saldo po/, /saldo/],
+  currency: [/^waluta(?:$| operacji| rachunku)/, /^currency$/],
+  bankId: [/^(?:identyfikator|id|numer referencyjny|nr referencyjny) (?:operacji|transakcji)$/, /^transaction id$/],
 };
 
 export function guessMapping(header) {
-  const h = header.map(x => norm(x).replace(/^#/, ''));
+  const h = header.map(columnName);
   const out = {}, used = new Set();
   for (const [key, res] of Object.entries(HINTS)) {
     out[key] = -1;
     for (const re of res) {
-      const i = h.findIndex((x, idx) => !used.has(idx) && re.test(x) && !(key === 'account' && /numer.*(nadawc|odbiorc|kontrahent)/.test(x)));
+      const i = h.findIndex((x, idx) => !used.has(idx) && !isAccountNumber(x) && re.test(x));
       if (i >= 0) { out[key] = i; used.add(i); break; }
     }
   }
@@ -78,9 +98,14 @@ export function guessMapping(header) {
   return out;
 }
 
+export function isMBank(header) {
+  const h = header.map(columnName);
+  return ['data ksiegowania','data operacji','opis operacji','tytul','kwota'].every(k => h.some(x => x.startsWith(k)));
+}
+
 export function readTable(buffer, { encoding = 'auto', delimiter = 'auto' } = {}) {
   const d = decode(buffer, encoding);
-  const text = d.text.replace(/^\ufeff/, '');
+  const text = d.text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const del = delimiter === 'auto' ? detectDelimiter(text) : delimiter;
   const rows = parseCSV(text, del);
   return { rows, encoding: d.encoding, delimiter: del, headerIndex: detectHeader(rows) };

@@ -83,7 +83,7 @@ const clearFilters = () => Object.assign(filters, { account: '', category: '', m
 const actions = {
   close: closeSheet,
   go: (c, el) => go(el.dataset.href),
-  'go-review': () => { clearFilters(); filters.show = 'review'; go('#/transakcje'); },
+  'go-review': () => { clearFilters(); filters.q = ''; filters.show = 'review'; go('#/transakcje'); },
   drill: (c, el) => {
     if (el.dataset.category) filters.category = el.dataset.category;
     if (el.dataset.merchant) filters.merchant = el.dataset.merchant;

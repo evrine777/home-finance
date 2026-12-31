@@ -22,7 +22,7 @@ export const DEFAULT_CATEGORIES = [
 ];
 
 export const TYPES = {
-  salary: 'Wynagrodzenie', income: 'Pozostały dochód', expense: 'Wydatek', refund: 'Zwrot zakupu',
+  pending: 'Wpływ do wyjaśnienia', salary: 'Wynagrodzenie', income: 'Pozostały dochód', expense: 'Wydatek', refund: 'Zwrot zakupu',
   reimbursement: 'Zwrot od znajomych/rodziny', transfer: 'Przelew własny', topup: 'Zasilenie konta',
   cash: 'Wypłata gotówki', loan: 'Rata kredytu',
 };
