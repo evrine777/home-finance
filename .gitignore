@@ -1,0 +1,20 @@
+# Lokalne dane i kopie zapasowe
+*.csv
+*.CSV
+*.xls
+*.xlsx
+*.ods
+*.ofx
+*.qif
+*.mt940
+*.pdf
+*.json
+*.zip
+*.bak
+*.sqlite*
+*.db
+data/
+backups/
+exports/
+.env*
+.DS_Store
